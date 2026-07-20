@@ -31,9 +31,25 @@ const FreelancerSchema = new Schema(
         // Persist original user role used to create this freelancer profile
         role: { type: String, trim: true, default: 'student' },
 
+        // AI embedding vector for semantic matching
+        embedding: { type: [Number], default: [] },
+        embeddingUpdatedAt: { type: Date, default: null },
+
     },
     { timestamps: true }
 );
+
+// Generate searchable text from freelancer profile for embedding
+FreelancerSchema.methods.getEmbeddingText = function () {
+    const parts = [
+        this.name || '',
+        this.title || '',
+        this.bio || '',
+        ...(this.skills || []),
+        ...(this.skillLevels || []).map((s) => s.name || ''),
+    ];
+    return parts.filter(Boolean).join('. ').trim();
+};
 
 export default mongoose.models.Freelancer || mongoose.model("Freelancer", FreelancerSchema);
 

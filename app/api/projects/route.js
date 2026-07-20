@@ -3,6 +3,7 @@ import { dbConnect } from "@/lib/mongodb";
 
 import Project from "@/models/Project";
 import "@/models/Freelancer";
+import { getEmbedding } from "@/lib/huggingFaceService";
 
 
 const connectToDatabase = dbConnect;
@@ -57,6 +58,22 @@ export async function POST(req) {
             timeline: timeline || undefined,
             clientEmail,
         });
+
+        // Auto-generate AI embedding in the background for semantic matching
+        try {
+            const embeddingText = project.getEmbeddingText();
+            if (embeddingText) {
+                const embedding = await getEmbedding(embeddingText);
+                await Project.findByIdAndUpdate(project._id, {
+                    embedding,
+                    embeddingUpdatedAt: new Date(),
+                });
+            }
+        } catch (embedErr) {
+            // Embedding generation is non-critical; don't block project creation
+            console.warn('Failed to generate project embedding:', embedErr.message);
+        }
+
         return NextResponse.json(project, { status: 201 });
     } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to create project.";

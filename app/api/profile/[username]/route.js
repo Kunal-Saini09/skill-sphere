@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/dbConnect';
 import Profile from '@/models/Profile';
+import Freelancer from '@/models/Freelancer';
 import { getToken } from 'next-auth/jwt';
+import { getEmbedding } from '@/lib/huggingFaceService';
 
 
 // Client-created list items (skills, portfolio, certifications, experience,
@@ -91,6 +93,41 @@ export async function PUT(req, { params }) {
         { $set: updates },
         { returnDocument: 'after', upsert: true, runValidators: true }
     );
+
+    // Regenerate Freelancer embedding in the background for AI matching
+    try {
+        // Derive email from username (username is typically email prefix)
+        const derivedEmail = `${requestedUsername}@example.com`;
+        // Try to find the actual email from token
+        const tokenEmail = token.email?.toLowerCase?.();
+        const freelancerEmail = tokenEmail || derivedEmail;
+
+        const freelancer = await Freelancer.findOne({ email: freelancerEmail });
+        if (freelancer) {
+            // Update freelancer fields from profile for better matching
+            const skillNames = (updates.skills || []).map((s) =>
+                typeof s === 'string' ? s : s.name || ''
+            ).filter(Boolean);
+
+            if (skillNames.length > 0) {
+                freelancer.skills = skillNames;
+            }
+            if (updates.title) freelancer.title = updates.title;
+            if (updates.bio) freelancer.bio = updates.bio;
+            if (updates.fullName) freelancer.name = updates.fullName;
+
+            // Regenerate embedding
+            const embeddingText = freelancer.getEmbeddingText();
+            if (embeddingText) {
+                freelancer.embedding = await getEmbedding(embeddingText);
+                freelancer.embeddingUpdatedAt = new Date();
+            }
+            await freelancer.save();
+        }
+    } catch (embedErr) {
+        // Non-critical; don't block profile update
+        console.warn('Failed to regenerate freelancer embedding:', embedErr.message);
+    }
 
     return NextResponse.json(profile);
 }

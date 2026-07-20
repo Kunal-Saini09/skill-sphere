@@ -46,9 +46,23 @@ const ProjectSchema = new Schema(
         razorpayOrderId: { type: String, default: null },
         razorpayPaymentId: { type: String, default: null },
         razorpaySignature: { type: String, default: null },
+
+        // AI embedding vector for semantic matching
+        embedding: { type: [Number], default: [] },
+        embeddingUpdatedAt: { type: Date, default: null },
     },
     { timestamps: true }
 );
+
+// Generate searchable text from project for embedding
+ProjectSchema.methods.getEmbeddingText = function () {
+    const parts = [
+        this.title || '',
+        this.description || '',
+        ...(this.skills || []),
+    ];
+    return parts.filter(Boolean).join('. ').trim();
+};
 
 export default mongoose.models.Project || mongoose.model("Project", ProjectSchema);
 

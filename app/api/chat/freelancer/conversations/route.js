@@ -80,5 +80,6 @@ export async function GET(request) {
     }
 }
 
-export const revalidate = 0;
+export const dynamic = 'force-dynamic';
+
 

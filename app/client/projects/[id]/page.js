@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import FreelancerCard from "@/components/proj/FreelancerCard";
@@ -20,6 +20,8 @@ export default function ProjectDetailPage() {
   const [freelancers, setFreelancers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selecting, setSelecting] = useState(null);
+  const [aiSuggestions, setAiSuggestions] = useState(null);
+  const [aiLoading, setAiLoading] = useState(false);
 
   // Chat conversation id (for in-place chat UI). If not set, user can use StartChatButton
   const [conversationId] = useState(null);
@@ -42,6 +44,20 @@ export default function ProjectDetailPage() {
 
       setProject(projectRes.ok ? projectJson : null);
       setFreelancers(freelancersRes.ok ? freelancersList : []);
+
+      // Fetch AI suggested freelancers in parallel
+      setAiLoading(true);
+      fetch(`/api/projects/${params.id}/suggested-freelancers?topN=10`)
+        .then((r) => r.json())
+        .then((data) => {
+          if (data.success && data.results) {
+            setAiSuggestions(data.results);
+          }
+        })
+        .catch(() => {
+          // AI suggestions are non-critical
+        })
+        .finally(() => setAiLoading(false));
     } catch {
       setProject(null);
       setFreelancers([]);
@@ -94,11 +110,31 @@ export default function ProjectDetailPage() {
     );
   }
 
-  const relevantFreelancers = [...freelancers].sort((a, b) => {
+  // Merge AI suggestions into freelancer list for ranking
+  // Build a map of freelancerId -> AI match score
+  const aiScoreMap = useMemo(() => {
+    if (!aiSuggestions) return {};
+    const map = {};
+    aiSuggestions.forEach((s) => {
+      if (s.freelancer?.id) {
+        map[s.freelancer.id] = s.matchScore;
+      }
+    });
+    return map;
+  }, [aiSuggestions]);
+
+  // Sort freelancers: AI-scored ones first (by score desc), then by basic skill match
+  const rankedFreelancers = [...freelancers].sort((a, b) => {
+    const aAiScore = aiScoreMap[a._id] || 0;
+    const bAiScore = aiScoreMap[b._id] || 0;
+    if (aAiScore !== bAiScore) return bAiScore - aAiScore;
+    // Fallback to basic skill match count
     const aMatch = a.skills.filter((s) => project.skills.includes(s)).length;
     const bMatch = b.skills.filter((s) => project.skills.includes(s)).length;
     return bMatch - aMatch;
   });
+
+  const hasAiSuggestions = aiSuggestions && aiSuggestions.length > 0;
 
   return (
     <div className="min-h-screen w-full bg-linear-to-r from-blue-600 via-blue-400 to-blue-200">
@@ -319,20 +355,39 @@ export default function ProjectDetailPage() {
 
         </div>
 
-        <p className="mb-4 text-xs uppercase tracking-[0.25em] text-[#8FA686]">
-          Choose a freelancer
-        </p>
+        <div className="mb-6 flex items-center justify-between">
+          <p className="text-xs uppercase tracking-[0.25em] text-[#8FA686]">
+            Choose a freelancer
+            {hasAiSuggestions && !aiLoading && (
+              <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-purple-100 text-purple-700 px-2.5 py-0.5 text-[10px] font-semibold">
+                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+                AI ranked
+              </span>
+            )}
+          </p>
+          {aiLoading && (
+            <span className="text-xs text-purple-500 italic">AI ranking...</span>
+          )}
+        </div>
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          {relevantFreelancers.map((f) => (
-            <FreelancerCard
-              key={f._id}
-              freelancer={f}
-              projectSkills={project.skills}
-              isSelected={project.selectedFreelancer?._id === f._id}
-              isSelecting={selecting === f._id}
-              onSelect={selectFreelancer}
-            />
+          {rankedFreelancers.map((f) => (
+            <div key={f._id} className="relative">
+              {aiScoreMap[f._id] && aiScoreMap[f._id] >= 0.4 && (
+                <div className="absolute -top-2 -right-2 z-10 rounded-full bg-purple-600 text-white text-[10px] font-bold px-2 py-0.5 shadow">
+                  AI {Math.round(aiScoreMap[f._id] * 100)}%
+                </div>
+              )}
+              <FreelancerCard
+                freelancer={f}
+                projectSkills={project.skills}
+                isSelected={project.selectedFreelancer?._id === f._id}
+                isSelecting={selecting === f._id}
+                onSelect={selectFreelancer}
+              />
+            </div>
           ))}
         </div>
 
