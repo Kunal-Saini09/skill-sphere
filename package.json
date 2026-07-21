@@ -7,7 +7,8 @@
     "socket": "next server.js",
     "build": "next build",
     "start": "NODE_ENV=production node server.js",
-    "lint": "eslint"
+    "lint": "eslint",
+    "type": "module"
   },
   "dependencies": {
     "@next-auth/mongodb-adapter": "^1.1.3",
